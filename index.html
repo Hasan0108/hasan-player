@@ -1,29 +1,33 @@
+
 <!DOCTYPE html>
 <html lang="bg">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>HASAN PLAYER</title>
-<script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#090e1b;color:white;font-family:Arial}
 header{text-align:center;padding:22px}
-.logo{margin:auto;width:75px;height:75px;border-radius:22px;
+.logo{margin:auto;width:72px;height:72px;border-radius:22px;
 background:linear-gradient(135deg,#247cff,#9b42ff);
 display:grid;place-items:center;font-size:40px;font-weight:bold}
-h1{color:#54a5ff;letter-spacing:2px}
-main{max-width:600px;margin:auto;padding:15px}
-input,button{width:100%;padding:14px;margin:6px 0;border-radius:10px;font-size:16px}
-input{background:#101b30;border:1px solid #385477;color:white}
+h1{color:#54a5ff}
+main{max-width:650px;margin:auto;padding:14px}
+input,button,select{width:100%;padding:13px;margin:6px 0;
+border-radius:10px;font-size:15px}
+input,select{background:#101b30;border:1px solid #385477;color:white}
 button{border:0;background:#203958;color:white}
 .primary{background:linear-gradient(90deg,#176cff,#8245ff)}
-video{width:100%;background:black;border-radius:12px;margin:10px 0}
-.channel{display:flex;align-items:center;gap:12px;text-align:left;
-background:#172944;padding:12px;border-radius:10px;margin:7px 0}
+video{width:100%;background:black;border-radius:12px}
+.channel{display:flex;align-items:center;gap:12px;
+background:#172944;padding:10px;border-radius:12px;margin:7px 0}
+.channel img{width:42px;height:42px;object-fit:contain}
 .channel button{width:auto;margin-left:auto}
-#channels{margin-top:15px}
+.info{flex:1;min-width:0}
 small{color:#aab8d0}
+#status{color:#65dba0}
 </style>
 </head>
 <body>
@@ -33,140 +37,213 @@ small{color:#aab8d0}
 <p>Your TV. Your World.</p>
 </header>
 <main>
-<h2>Добави IPTV плейлист</h2>
-<input id="url" placeholder="Постави M3U URL">
-<button class="primary" onclick="loadURL()">Зареди плейлист</button>
-<p style="text-align:center">или избери M3U файл</p>
+<h2>Моите плейлисти</h2>
+<select id="playlists" onchange="selectPlaylist()">
+<option value="">Избери плейлист</option>
+</select>
+<input id="pname" placeholder="Име на плейлиста">
+<input id="url" placeholder="M3U URL адрес">
+<button class="primary" onclick="addPlaylist()">+ Добави плейлист</button>
 <input type="file" id="file" accept=".m3u,.m3u8,text/plain"
 onchange="loadFile(event)">
-<p id="status"><small>Няма зареден плейлист.</small></p>
+<button onclick="removePlaylist()">Изтрий избрания плейлист</button>
+<p id="status">Готов за работа.</p>
 
 <h2>Телевизия на живо</h2>
+<input id="search" placeholder="Търси канал..."
+oninput="renderChannels()">
+<select id="category" onchange="renderChannels()">
+<option value="">Всички категории</option>
+</select>
+<button onclick="showFavorites()">⭐ Само любими</button>
+<button onclick="showAll()">Всички канали</button>
 <video id="player" controls playsinline></video>
-<p id="playing">Избери канал от списъка.</p>
+<p id="playing">Избери канал.</p>
 <div id="channels"></div>
 </main>
 <script>
-let channelList=[];
-let hls=null;
+let lists=JSON.parse(localStorage.getItem('hasan_lists')||'[]');
+let active=-1,channels=[],favorites=JSON.parse(
+localStorage.getItem('hasan_favorites')||'[]');
+let onlyFavorites=false,hls=null;
 
-function parseM3U(text){
- const lines=text.replace(/^\uFEFF/,'').split(/\r?\n/);
- let result=[],current=null;
+function saveLists(){
+ localStorage.setItem('hasan_lists',JSON.stringify(lists));
+}
 
- for(let line of lines){
-  line=line.trim();
+function refreshLists(){
+ const s=document.getElementById('playlists');
+ s.innerHTML='<option value="">Избери плейлист</option>';
+ lists.forEach((p,i)=>{
+  let o=document.createElement('option');
+  o.value=i;o.textContent=p.name;
+  s.append(o);
+ });
+}
+
+async function addPlaylist(){
+ const name=document.getElementById('pname').value.trim();
+ const url=document.getElementById('url').value.trim();
+ if(!name||!url){alert('Въведи име и M3U адрес');return}
+ if(!/^https?:\/\//i.test(url)){alert('Невалиден адрес');return}
+ if(lists.some(p=>p.name===name)){alert('Това име вече съществува');return}
+ lists.push({name,url,content:null});
+ saveLists();refreshLists();
+ document.getElementById('playlists').value=lists.length-1;
+ await selectPlaylist();
+}
+
+async function selectPlaylist(){
+ active=Number(document.getElementById('playlists').value);
+ if(!lists[active])return;
+ const p=lists[active];
+ document.getElementById('pname').value=p.name;
+ document.getElementById('url').value=p.url||'';
+ try{
+  let text=p.content;
+  if(!text){
+   document.getElementById('status').textContent='Зареждане...';
+   const r=await fetch(p.url);
+   if(!r.ok)throw Error();
+   text=await r.text();
+  }
+  if(!text.trim().startsWith('#EXTM3U'))throw Error();
+  parsePlaylist(text);
+  document.getElementById('status').textContent=
+   'Заредени канали: '+channels.length;
+ }catch(e){
+  document.getElementById('status').textContent=
+   'Грешка при зареждане. Провери адреса или CORS.';
+ }
+}
+
+function loadFile(e){
+ const file=e.target.files[0];
+ if(!file)return;
+ const reader=new FileReader();
+ reader.onload=()=>{
+  const text=reader.result;
+  if(!text.trim().startsWith('#EXTM3U')){
+   alert('Невалиден M3U файл');return;
+  }
+  const name=document.getElementById('pname').value.trim()
+   ||file.name;
+  lists.push({name,url:'',content:text});
+  try{saveLists()}catch(err){
+   lists.pop();alert('Файлът е твърде голям за локално запазване.');return;
+  }
+  refreshLists();
+  document.getElementById('playlists').value=lists.length-1;
+  active=lists.length-1;
+  parsePlaylist(text);
+  document.getElementById('status').textContent=
+   'Файлът е зареден: '+channels.length+' канала';
+ };
+ reader.readAsText(file);
+}
+
+function parsePlaylist(text){
+ channels=[];
+ let current=null;
+ for(const raw of text.replace(/^\uFEFF/,'').split(/\r?\n/)){
+  const line=raw.trim();
   if(line.startsWith('#EXTINF:')){
-   const name=line.split(',').slice(1).join(',').trim()||'Канал';
-   const logo=(line.match(/tvg-logo="([^"]*)"/)||[])[1]||'';
-   const group=(line.match(/group-title="([^"]*)"/)||[])[1]||'';
-   current={name,logo,group};
-  }else if(line && !line.startsWith('#') && current){
+   current={
+    name:line.split(',').slice(1).join(',').trim()||'Канал',
+    logo:(line.match(/tvg-logo="([^"]*)"/)||[])[1]||'',
+    group:(line.match(/group-title="([^"]*)"/)||[])[1]||'Други'
+   };
+  }else if(line&&!line.startsWith('#')&&current){
    try{
-    const u=new URL(line,location.href);
-    if(u.protocol==='http:'||u.protocol==='https:'){
-     result.push({...current,url:u.href});
-    }
+    const u=new URL(line);
+    if(['http:','https:'].includes(u.protocol))
+     channels.push({...current,url:u.href});
    }catch(e){}
    current=null;
   }
  }
- return result;
+ updateCategories();
+ renderChannels();
 }
 
-function displayChannels(){
+function updateCategories(){
+ const groups=[...new Set(channels.map(c=>c.group))];
+ const s=document.getElementById('category');
+ s.innerHTML='<option value="">Всички категории</option>';
+ groups.forEach(g=>{
+  const o=document.createElement('option');
+  o.value=g;o.textContent=g;s.append(o);
+ });
+}
+
+function renderChannels(){
  const box=document.getElementById('channels');
  box.innerHTML='';
- channelList.forEach((c,i)=>{
+ const q=document.getElementById('search').value.toLowerCase();
+ const cat=document.getElementById('category').value;
+ channels.forEach((c,i)=>{
+  if(cat&&c.group!==cat)return;
+  if(!c.name.toLowerCase().includes(q))return;
+  if(onlyFavorites&&!favorites.includes(c.name))return;
   const item=document.createElement('div');
   item.className='channel';
-
+  if(c.logo){
+   const img=document.createElement('img');
+   img.src=c.logo;img.alt='';
+   img.onerror=()=>img.remove();
+   item.append(img);
+  }
   const info=document.createElement('div');
-  info.style.flex='1';
+  info.className='info';
   const name=document.createElement('strong');
   name.textContent=c.name;
   const group=document.createElement('small');
   group.textContent=c.group;
   group.style.display='block';
   info.append(name,group);
-
-  const btn=document.createElement('button');
-  btn.textContent='▶ Пусни';
-  btn.onclick=()=>playChannel(i);
-
-  item.append(info,btn);
+  const fav=document.createElement('button');
+  fav.textContent=favorites.includes(c.name)?'⭐':'☆';
+  fav.onclick=()=>{
+   favorites=favorites.includes(c.name)?
+    favorites.filter(x=>x!==c.name):[...favorites,c.name];
+   localStorage.setItem('hasan_favorites',JSON.stringify(favorites));
+   renderChannels();
+  };
+  const play=document.createElement('button');
+  play.textContent='▶';
+  play.onclick=()=>playChannel(i);
+  item.append(info,fav,play);
   box.append(item);
  });
- document.getElementById('status').textContent=
-  'Заредени канали: '+channelList.length;
 }
 
-async function loadURL(){
- const url=document.getElementById('url').value.trim();
- if(!url){alert('Въведи M3U адрес');return}
- if(!/^https?:\/\//i.test(url)){alert('Невалиден адрес');return}
- document.getElementById('status').textContent='Зареждане...';
- try{
-  const response=await fetch(url);
-  if(!response.ok)throw Error('HTTP '+response.status);
-  const text=await response.text();
-  if(!text.includes('#EXTM3U'))throw Error('Невалиден M3U файл');
-  processPlaylist(text);
-  localStorage.setItem('hasan_playlist',url);
- }catch(e){
-  document.getElementById('status').textContent=
-   'Грешка при зареждане. Възможно е сървърът да блокира достъпа от браузъра (CORS). Опитай с M3U файл.';
- }
-}
+function showFavorites(){onlyFavorites=true;renderChannels()}
+function showAll(){onlyFavorites=false;renderChannels()}
 
-function loadFile(event){
- const file=event.target.files[0];
- if(!file)return;
- const reader=new FileReader();
- reader.onload=()=>processPlaylist(reader.result);
- reader.onerror=()=>alert('Файлът не може да бъде прочетен.');
- reader.readAsText(file);
-}
-
-function processPlaylist(text){
- if(!text.trim().startsWith('#EXTM3U')){
-  alert('Файлът не е валиден M3U плейлист.');
-  return;
- }
- channelList=parseM3U(text);
- displayChannels();
- if(!channelList.length)alert('Не са намерени канали.');
-}
-
-function playChannel(index){
- const c=channelList[index];
- const video=document.getElementById('player');
- if(hls){hls.destroy();hls=null;}
- video.pause();
- video.removeAttribute('src');
- video.load();
-
- document.getElementById('playing').textContent='Сега се пуска: '+c.name;
-
- if(Hls.isSupported() && /\.m3u8($|\?)/i.test(c.url)){
-  hls=new Hls();
-  hls.loadSource(c.url);
-  hls.attachMedia(video);
-  hls.on(Hls.Events.MANIFEST_PARSED,()=>video.play().catch(()=>{}));
-  hls.on(Hls.Events.ERROR,(e,data)=>{
-   if(data.fatal)document.getElementById('playing').textContent=
-    'Потокът не може да бъде възпроизведен.';
-  });
+function playChannel(i){
+ const c=channels[i],v=document.getElementById('player');
+ if(hls){hls.destroy();hls=null}
+ v.pause();v.removeAttribute('src');v.load();
+ document.getElementById('playing').textContent='Сега: '+c.name;
+ if(window.Hls&&Hls.isSupported()&&/\.m3u8($|\?)/i.test(c.url)){
+  hls=new Hls();hls.loadSource(c.url);hls.attachMedia(v);
+  hls.on(Hls.Events.MANIFEST_PARSED,()=>v.play().catch(()=>{}));
  }else{
-  video.src=c.url;
-  video.play().catch(()=> {
-   document.getElementById('playing').textContent=
-    'Неуспешно пускане. Форматът може да не се поддържа.';
-  });
+  v.src=c.url;v.play().catch(()=>{});
  }
 }
-const saved=localStorage.getItem('hasan_playlist');
-if(saved)document.getElementById('url').value=saved;
+
+function removePlaylist(){
+ if(active<0||!lists[active]){alert('Избери плейлист');return}
+ if(!confirm('Да изтрия ли плейлиста?'))return;
+ lists.splice(active,1);active=-1;saveLists();
+ refreshLists();channels=[];
+ renderChannels();
+ document.getElementById('pname').value='';
+ document.getElementById('url').value='';
+ document.getElementById('status').textContent='Плейлистът е изтрит.';
+}
+refreshLists();
 </script>
 </body>
 </html>

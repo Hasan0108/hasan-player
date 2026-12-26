@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HASAN PLAYER</title>
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;background:#090e1b;color:white;
+ font-family:Arial,sans-serif;text-align:center;
+}
+header{padding:35px 15px}
+.logo{
+ width:95px;height:95px;margin:auto;
+ border-radius:25px;background:linear-gradient(135deg,#247cff,#9b42ff);
+ display:grid;place-items:center;font-size:45px;
+ font-weight:bold;box-shadow:0 0 30px #247cff66;
+}
+h1{color:#54a5ff;letter-spacing:2px}
+p{color:#aab8d0}
+main{padding:15px;max-width:450px;margin:auto}
+button{
+ width:100%;padding:17px;margin:9px 0;
+ border:0;border-radius:12px;
+ background:#172944;color:white;font-size:17px;
+}
+button.primary{background:linear-gradient(90deg,#176cff,#8245ff)}
+input{
+ width:100%;padding:15px;margin:8px 0;
+ border-radius:10px;border:1px solid #385477;
+ background:#101b30;color:white;font-size:16px;
+}
+#status{color:#55d99a}
+</style>
+</head>
+<body>
+<header>
+<div class="logo">H</div>
+<h1>HASAN PLAYER</h1>
+<p>Your TV. Your World.</p>
+</header>
+<main>
+<h2>Добре дошъл!</h2>
+<p>Избери начин за добавяне на IPTV</p>
+<button class="primary" onclick="show('m3u')">M3U PLAYLIST</button>
+<button onclick="show('xtream')">XTREAM CODES</button>
+<button onclick="show('stalker')">STALKER PORTAL</button>
+<div id="form"></div>
+<p id="status"></p>
+</main>
+<script>
+function show(type){
+ let html='';
+ if(type==='m3u'){
+ html='<h3>M3U Playlist</h3><input id="url" placeholder="M3U URL"><button class="primary" onclick="save()">Добави плейлист</button>';
+ }
+ if(type==='xtream'){
+ html='<h3>Xtream Codes</h3><input placeholder="Server URL"><input placeholder="Username"><input placeholder="Password" type="password"><p>Свързването ще бъде добавено в следващата версия.</p>';
+ }
+ if(type==='stalker'){
+ html='<h3>Stalker Portal</h3><input placeholder="Portal URL"><input placeholder="MAC Address"><p>Свързването ще бъде добавено в следващата версия.</p>';
+ }
+ document.getElementById('form').innerHTML=html;
+}
+function save(){
+ let url=document.getElementById('url').value.trim();
+ if(!url){alert('Въведи M3U адрес');return}
+ if(!/^https?:\/\//i.test(url)){alert('Невалиден адрес');return}
+ localStorage.setItem('hasan_m3u',url);
+ document.getElementById('status').innerText='Плейлистът е запазен!';
+}
+</script>
+</body>
+</html>
